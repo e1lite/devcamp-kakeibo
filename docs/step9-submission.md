@@ -330,7 +330,7 @@ services:
       # ローカル開発専用の固定値（Makefile と同じ。make run で発行したトークンもそのまま使える）。
       # 本番（Step 8・10）は Parameter Store の別の値を渡す
       JWT_SECRET: local-development-secret-do-not-use-in-production
-      MAIL_CREDENTIAL_KEY: C7oh0wLD8ZFO/46uHGBB6OGTzF4EyHFSkEYFgGcrboo=
+      MAIL_CREDENTIAL_KEY: （提出後に値を伏せた。講師フィードバックを受けて .env.local に移し、鍵も作り直した）
       # Google のコールバック（localhost:8080）とログイン後の戻り先（localhost:5173）は、
       # API の既定値がこの構成の公開ポートと一致するため指定しない（README の「設定」）
     ports:

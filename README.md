@@ -42,6 +42,7 @@ DevOps Camp の最終課題。決済通知メールを解析して家計簿を�
 ```bash
 make tools                            # golangci-lint を入れる（未インストールの場合）
 cp .env.local.example .env.local      # Google OAuth の認証情報を設定する（下記）
+echo "MAIL_CREDENTIAL_KEY=$(openssl rand -base64 32)" >> .env.local   # メール連携の暗号化の鍵を作る（下記）
 make setup                            # PostgreSQL を起動し、マイグレーションを適用する
 make run                              # API サーバを起動する（http://localhost:8080）
 ```
@@ -57,7 +58,7 @@ npm run dev                           # http://localhost:5173 を開き、Google
 ### コンテナでまとめて起動する（Step 9）
 
 Go・Node.js を入れなくても、Docker だけで API・フロント・DB を起動できる。
-`.env.local`（Google OAuth の認証情報。下記）は、ホストで動かす場合と同じものをそのまま使う。
+`.env.local`（Google OAuth の認証情報と `MAIL_CREDENTIAL_KEY`。上の「セットアップ」）は、ホストで動かす場合と同じものをそのまま使う。
 
 ```bash
 docker compose up -d                  # 初回はイメージのビルドから行うため数分かかる
@@ -115,6 +116,13 @@ cp .env.local.example .env.local
 4. **クライアント** の承認済みのリダイレクト URI に
    `http://localhost:8080/api/v1/mail-accounts/google/callback` を追加する
 
+Google から受け取ったリフレッシュトークンは、`MAIL_CREDENTIAL_KEY` の鍵で暗号化して DB に保存する。
+鍵は人ごとに `openssl rand -base64 32` で作り、`.env.local` に書く（「セットアップ」の 2 行目）。
+リポジトリには置かない（形式が本物の鍵と見分けられず、公開リポジトリでは開発用でも漏えいと同じになるため）。
+
+> 鍵を変えると、それまでに保存したリフレッシュトークンは復号できなくなる。
+> 次の同期で連携が「再認証が必要」に変わるため、メール連携画面の「再認証」から連携し直す。
+
 > 公開ステータスが「テスト」の間は、Google がリフレッシュトークンを **7 日で失効**させる。
 > 失効するとメール連携画面に「再認証」が出るため、押して連携し直す。
 
@@ -170,7 +178,7 @@ curl -s http://localhost:8080/health | jq
 | `ALLOWED_REDIRECT_URIS` | ログインのコールバックとメール連携画面 | 戻り先の許可リスト（カンマ区切り） |
 | `GOOGLE_MAIL_REDIRECT_URL` | `http://localhost:8080/api/v1/mail-accounts/google/callback` | Google に登録したメール連携のコールバック URL |
 | `DEFAULT_MAIL_REDIRECT_URI` | `http://localhost:5173/settings/mail-accounts` | メール連携後の既定の戻り先 |
-| `MAIL_CREDENTIAL_KEY` | （開発用の固定値） | メール連携の認証情報（リフレッシュトークン）を暗号化する鍵。32 バイトを base64 で。本番では `openssl rand -base64 32` で作った別の鍵を渡す |
+| `MAIL_CREDENTIAL_KEY` | **必須**（`.env.local`） | メール連携の認証情報（リフレッシュトークン）を暗号化する鍵。32 バイトを base64 で（`openssl rand -base64 32` の出力）。本番は Parameter Store の別の鍵を渡す |
 | `MAIL_SEARCH_QUERY` | 件名で探す仮の条件 | テンプレートが 1 つも無いときに Gmail を探す条件 |
 | `MAIL_BACKFILL_DAYS` | `90` | 初回の取込で遡る日数 |
 
