@@ -1,0 +1,35 @@
+{
+  "family": "kakeibo-migrate",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::__ACCOUNT_ID__:role/kakeibo-ecs-execution",
+  "containerDefinitions": [
+    {
+      "name": "migrate",
+      "image": "__ACCOUNT_ID__.dkr.ecr.__REGION__.amazonaws.com/kakeibo-api:__IMAGE_TAG__",
+      "essential": true,
+      "command": ["/app/migrate", "up"],
+      "secrets": [
+        { "name": "DATABASE_URL", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/DATABASE_URL" }
+      ],
+      "readonlyRootFilesystem": true,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/kakeibo/api",
+          "awslogs-region": "__REGION__",
+          "awslogs-stream-prefix": "migrate"
+        }
+      }
+    }
+  ],
+  "tags": [
+    { "key": "Project", "value": "kakeibo" }
+  ]
+}

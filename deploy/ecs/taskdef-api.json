@@ -1,0 +1,59 @@
+{
+  "family": "kakeibo-api",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::__ACCOUNT_ID__:role/kakeibo-ecs-execution",
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "__ACCOUNT_ID__.dkr.ecr.__REGION__.amazonaws.com/kakeibo-api:__IMAGE_TAG__",
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 8080, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "APP_ENV", "value": "production" },
+        { "name": "PORT", "value": "8080" },
+        { "name": "DB_MAX_OPEN_CONNS", "value": "10" },
+        { "name": "GOOGLE_REDIRECT_URL", "value": "https://app.autokakeibo.com/api/v1/auth/google/callback" },
+        { "name": "GOOGLE_MAIL_REDIRECT_URL", "value": "https://app.autokakeibo.com/api/v1/mail-accounts/google/callback" },
+        { "name": "DEFAULT_REDIRECT_URI", "value": "https://app.autokakeibo.com/auth/callback" },
+        { "name": "DEFAULT_MAIL_REDIRECT_URI", "value": "https://app.autokakeibo.com/settings/mail-accounts" },
+        { "name": "ALLOWED_REDIRECT_URIS", "value": "https://app.autokakeibo.com/auth/callback,https://app.autokakeibo.com/settings/mail-accounts" }
+      ],
+      "secrets": [
+        { "name": "DATABASE_URL", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/DATABASE_URL" },
+        { "name": "JWT_SECRET", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/JWT_SECRET" },
+        { "name": "MAIL_CREDENTIAL_KEY", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/MAIL_CREDENTIAL_KEY" },
+        { "name": "GOOGLE_CLIENT_ID", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/GOOGLE_CLIENT_ID" },
+        { "name": "GOOGLE_CLIENT_SECRET", "valueFrom": "arn:aws:ssm:__REGION__:__ACCOUNT_ID__:parameter/kakeibo/prod/api/GOOGLE_CLIENT_SECRET" }
+      ],
+      "healthCheck": {
+        "command": ["CMD", "/app/api", "healthcheck"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 30
+      },
+      "readonlyRootFilesystem": true,
+      "stopTimeout": 30,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/kakeibo/api",
+          "awslogs-region": "__REGION__",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ],
+  "tags": [
+    { "key": "Project", "value": "kakeibo" }
+  ]
+}

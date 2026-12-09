@@ -1,0 +1,45 @@
+{
+  "family": "kakeibo-web",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::__ACCOUNT_ID__:role/kakeibo-ecs-execution",
+  "containerDefinitions": [
+    {
+      "name": "web",
+      "image": "__ACCOUNT_ID__.dkr.ecr.__REGION__.amazonaws.com/kakeibo-web:__IMAGE_TAG__",
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 5173, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "PORT", "value": "5173" },
+        { "name": "HOSTNAME", "value": "0.0.0.0" }
+      ],
+      "healthCheck": {
+        "command": ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5173/login"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 30
+      },
+      "stopTimeout": 30,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/kakeibo/web",
+          "awslogs-region": "__REGION__",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ],
+  "tags": [
+    { "key": "Project", "value": "kakeibo" }
+  ]
+}

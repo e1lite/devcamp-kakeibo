@@ -4,6 +4,8 @@
 
 更新: Step 8 の構築に合わせて、講師の回答（10 章）・アプリ側の修正（6 章）・`/health` のルール・成果物の置き場所（S3）を反映した。**実際に構築した形（費用を抑えた形）と、設計から調整した部分は 11 章**
 
+Step 10 で、サーバ（3.5 の EC2 と Auto Scaling）を **ECS on Fargate に置き換えた**。ネットワーク・ALB・RDS・秘密情報の置き場所はこの文書のまま。置き換えた部分は [step10-container.md](./step10-container.md)
+
 テーマ: [決済メール解析による自動家計簿サービス](./theme-kakeibo.md)
 対象: Step 3 で実装したバックエンド（Go の API サーバ）と、Step 6 で実装したフロントエンド（Next.js）。メール取込の最小版（[mail-import-mvp.md](./mail-import-mvp.md)）を含む
 位置づけ: Step 7（インフラ 1）の課題。**構成の設計まで**を扱い、構築は Step 8 で行う（1〜10 章は設計の形。Step 8 で構築した形は 11 章）

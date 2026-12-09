@@ -31,6 +31,8 @@ DevOps Camp の最終課題。決済通知メールを解析して家計簿を�
 │   │   └── service/         業務ロジック
 │   └── migrations/          スキーマ定義（SQL）
 ├── frontend/                フロントエンド（Step 6）。構成は frontend/README.md。Dockerfile は Step 9
+├── deploy/                  AWS に配る設定。ecs/ は ECS のタスク定義（Step 10）。それ以外は Step 8 の EC2 用
+├── scripts/                 動作確認・ビルド・デプロイのスクリプト
 ├── docker-compose.yml       PostgreSQL・マイグレーション・API・フロント（Step 9）
 └── Makefile                 開発コマンド
 ```
@@ -78,6 +80,20 @@ http://localhost:5173 を開き、Google でログインする。止めるとき
 - 初回は `pull access denied for kakeibo-api`（`kakeibo-web`）と表示されるが、問題ない。手元にイメージが無いとまず Docker Hub から取ろうとし、見つからないため手元でビルドする（`image` と `build` の両方を書いたときの Compose の既定の動き）
 - コードを変えたら `docker compose up -d --build`（または `make up`）でイメージを作り直す
 - curl での動作確認は `./scripts/verify-compose.sh`（使い方はスクリプトの冒頭）
+
+### AWS（ECS on Fargate）に配る（Step 10）
+
+同じイメージを ECR に置き、ECS で動かす。構成は [docs/step10-container.md](./docs/step10-container.md)、
+タスク定義は [deploy/ecs/](./deploy/ecs/)。AWS CLI v2 と、PoC 環境の認証（`aws sts get-caller-identity` が通ること）が要る。
+
+```bash
+./scripts/aws-setup.sh                # 土台（実行ロール・ターゲットグループ・ALB のルール・クラスター・RDS・NAT）を作る。止めたあとの再開にも使う
+./scripts/ecr-push.sh                 # イメージを linux/arm64 で作り、ECR に push（タグ = コミットの短いハッシュ）
+./scripts/ecs-deploy.sh               # タスク定義の登録 → マイグレーションのタスク → サービスの入れ替え
+./scripts/ecs-autoscaling.sh          # タスク数 2〜6、CPU 70% で増やし 30% で減らす（初回だけ）
+./scripts/aws-pause.sh                # 使わない間は止める（タスクを 0・RDS を一時停止・NAT Gateway を削除）。再開は aws-setup.sh のあと ecs-scale.sh up
+./scripts/aws-cleanup-step8.sh        # Step 8 の EC2 の構成（Auto Scaling グループ・起動テンプレート・成果物の S3 など）を消す（1 回だけ）
+```
 
 ### Google OAuth のセットアップ
 
