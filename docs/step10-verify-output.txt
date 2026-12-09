@@ -1,0 +1,144 @@
+====================================================================
+ Step 10 動作確認（ECS on Fargate）  2026-12-08 22:10:23
+====================================================================
+公開 URL: https://app.autokakeibo.com
+
+####################################################################
+# 0. ECS のサービスとタスクの状態
+####################################################################
+-------------------------------------------------------------------------------------------------------------------------------------
+|                                                         DescribeServices                                                          |
++---------+----------+----------+--------------+---------+--------------------------------------------------------------------------+
+| desired | pending  | running  |   service    | status  |                             taskDefinition                               |
++---------+----------+----------+--------------+---------+--------------------------------------------------------------------------+
+|  2      |  0       |  2       |  kakeibo-api |  ACTIVE |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-api:2   |
+|  2      |  0       |  2       |  kakeibo-web |  ACTIVE |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-web:2   |
++---------+----------+----------+--------------+---------+--------------------------------------------------------------------------+
+
+# API のタスク（2 つの AZ に 1 つずつ。health はコンテナのヘルスチェック）
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+|                                                                     DescribeTasks                                                                    |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+|       az        | health   |             startedAt             | status   |                             taskDefinition                               |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+|  ap-northeast-1a|  HEALTHY |  2026-12-08T22:03:58.470000+09:00 |  RUNNING |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-api:2   |
+|  ap-northeast-1c|  HEALTHY |  2026-12-08T22:04:17.292000+09:00 |  RUNNING |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-api:2   |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+# フロントのタスク
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+|                                                                     DescribeTasks                                                                    |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+|       az        | health   |             startedAt             | status   |                             taskDefinition                               |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+|  ap-northeast-1a|  HEALTHY |  2026-12-08T22:04:24.555000+09:00 |  RUNNING |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-web:2   |
+|  ap-northeast-1c|  HEALTHY |  2026-12-08T22:05:06.265000+09:00 |  RUNNING |  arn:aws:ecs:ap-northeast-1:************:task-definition/kakeibo-web:2   |
++-----------------+----------+-----------------------------------+----------+--------------------------------------------------------------------------+
+# ALB のターゲットグループ（ターゲットはタスクの IP。state は ALB のヘルスチェック）
+-------------------------------------------------------
+|                DescribeTargetHealth                 |
++------------------+---------------+-------+----------+
+|        az        |      ip       | port  |  state   |
++------------------+---------------+-------+----------+
+|  ap-northeast-1c |  10.0.11.136  |  8080 |  healthy |
+|  ap-northeast-1a |  10.0.10.92   |  8080 |  healthy |
++------------------+---------------+-------+----------+
+-------------------------------------------------------
+|                DescribeTargetHealth                 |
++------------------+---------------+-------+----------+
+|        az        |      ip       | port  |  state   |
++------------------+---------------+-------+----------+
+|  ap-northeast-1c |  10.0.11.133  |  5173 |  healthy |
+|  ap-northeast-1a |  10.0.10.74   |  5173 |  healthy |
++------------------+---------------+-------+----------+
+
+####################################################################
+# 1. 疎通確認：GET /health（API-001）
+####################################################################
+--------------------------------------------------------------------
+# API-001 ヘルスチェック（インターネット → ALB → API のタスク → RDS）
+$ curl https://app.autokakeibo.com/health    # Authorization ヘッダなし
+{"data":{"status":"ok","version":"24c89d5c83e5","database":"ok","checked_at":"2026-12-08T22:10:27+09:00"}}
+=> 200 OK
+   => data.status=ok OK
+   => data.database=ok OK
+   （version は ECR のイメージのタグ = git のコミット）
+
+# HTTP は HTTPS へリダイレクトされる（ALB の 80 番のリスナー）
+$ curl -sI http://app.autokakeibo.com/health
+HTTP/1.1 301 Moved Permanently
+Location: https://app.autokakeibo.com:443/health
+
+####################################################################
+# 2. 書き込み確認：POST /api/v1/transactions（API-011）
+####################################################################
+--------------------------------------------------------------------
+# API-011 取引を登録する
+$ curl -X POST https://app.autokakeibo.com/api/v1/transactions -d '{"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"note":"Step 10 ECS の書き込み確認"}'
+{"data":{"id":1,"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"currency":"JPY","merchant":null,"category":null,"payment_method":null,"source":"manual","status":"confirmed","is_possible_duplicate":false,"event_count":0,"amount_jpy_minor":1280,"category_source":"default","is_user_edited":true,"note":"Step 10 ECS の書き込み確認","payment_events":[]}}
+=> 201 OK
+
+登録した取引の ID: 1
+
+####################################################################
+# 3. 読み取り確認：GET /api/v1/transactions/{id}（API-012）
+####################################################################
+--------------------------------------------------------------------
+# API-012 登録した取引を取得する（1 回目）
+$ curl -X GET https://app.autokakeibo.com/api/v1/transactions/1
+{"data":{"id":1,"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"currency":"JPY","merchant":null,"category":null,"payment_method":null,"source":"manual","status":"confirmed","is_possible_duplicate":false,"event_count":0,"amount_jpy_minor":1280,"category_source":"default","is_user_edited":true,"note":"Step 10 ECS の書き込み確認","payment_events":[]}}
+=> 200 OK
+   => amount_minor=1280 OK
+   => note=Step 10 ECS の書き込み確認 OK
+--------------------------------------------------------------------
+# API-012 登録した取引を取得する（2 回目）
+$ curl -X GET https://app.autokakeibo.com/api/v1/transactions/1
+{"data":{"id":1,"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"currency":"JPY","merchant":null,"category":null,"payment_method":null,"source":"manual","status":"confirmed","is_possible_duplicate":false,"event_count":0,"amount_jpy_minor":1280,"category_source":"default","is_user_edited":true,"note":"Step 10 ECS の書き込み確認","payment_events":[]}}
+=> 200 OK
+   => amount_minor=1280 OK
+   => note=Step 10 ECS の書き込み確認 OK
+--------------------------------------------------------------------
+# API-012 登録した取引を取得する（3 回目）
+$ curl -X GET https://app.autokakeibo.com/api/v1/transactions/1
+{"data":{"id":1,"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"currency":"JPY","merchant":null,"category":null,"payment_method":null,"source":"manual","status":"confirmed","is_possible_duplicate":false,"event_count":0,"amount_jpy_minor":1280,"category_source":"default","is_user_edited":true,"note":"Step 10 ECS の書き込み確認","payment_events":[]}}
+=> 200 OK
+   => amount_minor=1280 OK
+   => note=Step 10 ECS の書き込み確認 OK
+--------------------------------------------------------------------
+# API-012 登録した取引を取得する（4 回目）
+$ curl -X GET https://app.autokakeibo.com/api/v1/transactions/1
+{"data":{"id":1,"occurred_at":"2026-12-08T22:10:27+09:00","amount_minor":1280,"currency":"JPY","merchant":null,"category":null,"payment_method":null,"source":"manual","status":"confirmed","is_possible_duplicate":false,"event_count":0,"amount_jpy_minor":1280,"category_source":"default","is_user_edited":true,"note":"Step 10 ECS の書き込み確認","payment_events":[]}}
+=> 200 OK
+   => amount_minor=1280 OK
+   => note=Step 10 ECS の書き込み確認 OK
+
+# どのタスクが応答したか（CloudWatch Logs の /kakeibo/api。ログのストリーム = タスク）
+# ALB が 2 つのタスクに振り分け、どちらのタスクも同じ RDS から同じ取引を読めている
+      2 ecs/api/ab1e7133cdb749c685d9ede27c7679d3
+      3 ecs/api/bc1883bdfa50436fa57eeae278990ed6
+
+####################################################################
+# 4. フロント：GET /login（ALB → フロントのタスク）
+####################################################################
+$ curl -sI https://app.autokakeibo.com/login
+HTTP/2 200 
+content-type: text/html; charset=utf-8
+x-powered-by: Next.js
+   => GET /login の HTTP ステータス=200 OK
+
+####################################################################
+# 5. 後始末：登録した取引を削除する（API-014）
+####################################################################
+--------------------------------------------------------------------
+# API-014 取引を削除する（論理削除）
+$ curl -X DELETE https://app.autokakeibo.com/api/v1/transactions/1
+
+=> 204 OK
+--------------------------------------------------------------------
+# 削除したあとは 404
+$ curl -X GET https://app.autokakeibo.com/api/v1/transactions/1
+{"error":{"code":"TRANSACTION_NOT_FOUND","message":"取引が存在しません"}}
+=> 404 OK
+
+====================================================================
+ 成功: 19 件 / 失敗: 0 件
+====================================================================
