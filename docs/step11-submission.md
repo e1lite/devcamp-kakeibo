@@ -33,7 +33,7 @@
 
 ### B. Step 11 のために変えたもの
 
-アプリのコード・API 仕様・DB のスキーマに変更は無い。
+アプリの変更は、ログイン画面の下にバージョン（コミットの先頭 12 文字）を出したことだけ。どの版が動いているかを画面で確かめられるようにした。API 仕様・DB のスキーマに変更は無い。
 
 | ファイル | 内容 |
 |---|---|
@@ -42,6 +42,7 @@
 | [scripts/aws-github-role.sh](../scripts/aws-github-role.sh) | GitHub Actions 用の IAM ロールを作る（新規） |
 | [scripts/ecs-ready.sh](../scripts/ecs-ready.sh) | 本番の環境が動いているかを確かめる（新規） |
 | [scripts/smoke-test.sh](../scripts/smoke-test.sh) | 公開 URL の疎通確認（新規） |
+| [frontend/src/app/login/page.tsx](../frontend/src/app/login/page.tsx)・[frontend/Dockerfile](../frontend/Dockerfile)・[docker-compose.yml](../docker-compose.yml) | ログイン画面にバージョンを出す。値はイメージのビルドのときに渡す |
 | [scripts/ecs-deploy.sh](../scripts/ecs-deploy.sh) | 切り戻し（`--skip-migration`）と、ECS が前の版に戻したことの検知を足した |
 
 ---
@@ -86,13 +87,13 @@ AWS の認証は OIDC で受け取る一時的なもので、アクセスキー�
 
 ### 2. 公開 URL の疎通確認
 
-`deploy` ジョブの最後に、[smoke-test.sh](../scripts/smoke-test.sh) が 22 項目を確かめる。
+`deploy` ジョブの最後に、[smoke-test.sh](../scripts/smoke-test.sh) が 23 項目を確かめる。
 
 | 対象 | 確認 | 期待する結果 |
 |---|---|---|
 | バックエンド | `GET /health` を 4 回 | 200。`status`・`database` が `ok`、`version` が push したコミットと同じ |
 | バックエンド | `GET /api/v1/auth/me`・`/transactions`・`/categories` をトークンなしで呼ぶ | 401 |
-| フロントエンド | `GET /login` | 200。タイトルが「ログイン」 |
+| フロントエンド | `GET /login` | 200。タイトルが「ログイン」、画面のバージョンが push したコミットと同じ |
 | 入口 | `http://` で開く | 301 で HTTPS へ |
 
 ```

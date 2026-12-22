@@ -82,6 +82,7 @@ Step 5（画面レイアウト設計）と Step 6（実装）の入力になる�
 | 「Google でログイン」ボタン | `/api/v1/auth/google?redirect_uri=http://localhost:5173/auth/callback` へ**ブラウザごと遷移**する（fetch ではない。プロキシ経由で API-002 に届く） |
 | エラーメッセージ | SCR-003 から渡されたエラーコードに応じて表示する（`ACCESS_DENIED`: 同意が必要な旨、`INVALID_STATE`: やり直しを促す、`TOKEN_EXPIRED`: 有効期限が切れた旨） |
 | ログイン済みで開いた場合 | 画面を出さず SCR-010 へ |
+| バージョン | 画面の下に、動いている版（コミットの先頭 12 文字。ローカルでは `dev`）を小さく出す（Step 11 で追加） |
 
 ### SCR-003 ログイン処理中
 

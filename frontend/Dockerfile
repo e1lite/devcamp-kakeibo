@@ -29,6 +29,10 @@ ARG API_ORIGIN=http://api:8080
 ENV API_ORIGIN=${API_ORIGIN}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# ログイン画面に出す版。backend/Dockerfile と同じ名前の引数で受け取る（未指定なら dev）。
+# 版はコミットごとに変わるため、上の層のキャッシュを無効にしないよう、ビルドの直前に置く
+ARG VERSION=dev
+ENV APP_VERSION=${VERSION}
 # public/ は今は空でリポジトリに無いため、作っておく（次のステージの COPY が失敗しないように）
 RUN mkdir -p public && npm run build
 

@@ -103,6 +103,8 @@ services:
       args:
         # Next.js が /api/* を転送する先。Compose のネットワークの中の API のサービス名
         API_ORIGIN: http://api:8080
+        # ログイン画面に出す版。api と同じ値を渡す
+        VERSION: ${APP_VERSION:-dev}
     image: kakeibo-web:local
     ports:
       # ブラウザから開く。Google のログイン後の戻り先（http://localhost:5173/auth/callback）と合わせる

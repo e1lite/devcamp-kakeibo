@@ -57,7 +57,7 @@ export function LoginView() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+    <main className="flex flex-1 items-center justify-center px-4 py-10">
       <div className="flex w-full max-w-[380px] flex-col gap-5 rounded-lg border border-line bg-surface p-7">
         <h1 className="text-2xl font-bold">自動家計簿</h1>
         <p className="text-sm leading-relaxed">カードや QR コード決済の通知メールから、毎日の支出を自動で記録します。</p>
