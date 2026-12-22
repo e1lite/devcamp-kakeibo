@@ -86,7 +86,7 @@ NAT_ID=$(nat_id)
 
 status_line() { printf '  %-44s %s\n' "$1" "$2"; }
 
-echo "アカウント: ${ACCOUNT_ID} / リージョン: ${AWS_REGION}"
+echo "アカウント: ************ / リージョン: ${AWS_REGION}"
 echo
 echo "今の状態と、これからすること:"
 if role_exists; then status_line "1. IAM ロール ${EXEC_ROLE}" "あり（権限だけ付け直す）"; else status_line "1. IAM ロール ${EXEC_ROLE}" "→ 作る"; fi

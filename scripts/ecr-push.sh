@@ -55,7 +55,7 @@ build_and_push() {
     docker push "$image"
 }
 
-log "アカウント: ${ACCOUNT_ID} / リージョン: ${AWS_REGION} / タグ: ${TAG}"
+log "アカウント: ************ / リージョン: ${AWS_REGION} / タグ: ${TAG}"
 ensure_repo "$API_REPO"
 ensure_repo "$WEB_REPO"
 

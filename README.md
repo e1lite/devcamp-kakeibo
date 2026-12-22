@@ -31,6 +31,7 @@ DevOps Camp の最終課題。決済通知メールを解析して家計簿を�
 │   │   └── service/         業務ロジック
 │   └── migrations/          スキーマ定義（SQL）
 ├── frontend/                フロントエンド（Step 6）。構成は frontend/README.md。Dockerfile は Step 9
+├── .github/                 CI/CD のワークフローと、main ブランチの保護の設定（Step 11）
 ├── deploy/                  AWS に配る設定。ecs/ は ECS のタスク定義（Step 10）。それ以外は Step 8 の EC2 用
 ├── scripts/                 動作確認・ビルド・デプロイのスクリプト
 ├── docker-compose.yml       PostgreSQL・マイグレーション・API・フロント（Step 9）
@@ -94,6 +95,12 @@ http://localhost:5173 を開き、Google でログインする。止めるとき
 ./scripts/aws-pause.sh                # 使わない間は止める（タスクを 0・RDS を一時停止・NAT Gateway を削除）。再開は aws-setup.sh のあと ecs-scale.sh up
 ./scripts/aws-cleanup-step8.sh        # Step 8 の EC2 の構成（Auto Scaling グループ・起動テンプレート・成果物の S3 など）を消す（1 回だけ）
 ```
+
+### 自動のデプロイ（GitHub Actions、Step 11）
+
+プルリクエストでは静的解析と自動テストを、main に入ると続けて ECR への push と ECS へのデプロイを行う
+（[.github/workflows/ci-cd.yml](./.github/workflows/ci-cd.yml)）。設計・初回の準備・切り戻しの手順は [docs/step11-cicd.md](./docs/step11-cicd.md)。
+AWS の環境を止めているときは、イメージの push までで終わる。起動したあと、Actions の「CI/CD」→「Run workflow」で配る。
 
 ### Google OAuth のセットアップ
 

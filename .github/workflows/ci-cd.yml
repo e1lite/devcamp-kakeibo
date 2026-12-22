@@ -1,0 +1,242 @@
+# API とフロントの CI/CD（Step 11）。設計と理由は docs/step11-cicd.md
+#
+#   プルリクエスト       静的解析と自動テストだけ（AWS には触れない）
+#   main への push       静的解析 → 自動テスト → イメージのビルドと push（ECR）→ デプロイ（ECS）→ 公開 URL の疎通確認
+#   手動（Run workflow） 同じ流れをもう一度行う。image_tag を入れると、ECR にあるその版へ切り戻す
+#
+# AWS の認証は OIDC で受け取る一時的なもの（scripts/aws-github-role.sh で作るロール）。アクセスキーは置かない。
+# 要る設定: リポジトリの Secrets の AWS_ACCOUNT_ID（12 桁。Secrets に置くと、ログの中でも *** になる）
+#
+# アクションは、タグの付け替えで中身が変わらないよう、コミットの SHA で固定する
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    # 文書だけの変更では配らない。プルリクエストには付けない
+    # （付けると必須のチェックが動かず、文書だけの PR がマージできなくなる）
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "切り戻す版（ECR のイメージのタグ。コミットの先頭 12 文字）。空なら main の最新を配る"
+        type: string
+        default: ""
+
+# 既定は読み取りだけ。AWS を使うジョブにだけ id-token を足す
+permissions:
+  contents: read
+
+# main のデプロイは同時に 1 つ（途中で止めない）。プルリクエストは、新しい push が来たら古い実行を止める
+concurrency:
+  group: ci-cd-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: ap-northeast-1
+  # backend/Dockerfile・frontend/Dockerfile と同じ版
+  GO_VERSION: "1.27.1"
+  NODE_VERSION: "24.22.2"
+  # Makefile の make tools で入れる golangci-lint と同じメジャーバージョン
+  GOLANGCI_LINT_VERSION: v2.13.2
+
+jobs:
+  # --- 1. 静的解析と自動テスト ------------------------------------------------------------------
+  backend:
+    if: ${{ inputs.image_tag == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TZ: Asia/Tokyo
+      DATABASE_URL: postgres://kakeibo:kakeibo@localhost:5432/kakeibo?sslmode=disable
+    services:
+      # docker-compose.yml の db と同じ。リポジトリ層の統合テストが接続する
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kakeibo
+          POSTGRES_PASSWORD: kakeibo
+          POSTGRES_DB: kakeibo
+          TZ: Asia/Tokyo
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U kakeibo -d kakeibo"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+      - name: 静的解析（go vet）
+        run: go vet ./...
+      - name: 静的解析（golangci-lint）
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: backend
+      - name: マイグレーション（空の DB に最初から流せることも確かめる）
+        run: go run ./cmd/migrate up
+      - name: 自動テスト（単体・統合）
+        run: go test ./... -count=1 -cover
+
+  frontend:
+    if: ${{ inputs.image_tag == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      TZ: Asia/Tokyo
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: 静的解析（tsc）
+        run: npm run typecheck
+      - name: 静的解析（ESLint）
+        run: npm run lint
+      - name: 自動テスト（Vitest）
+        run: npm run test
+
+  # デプロイはシェルスクリプトで行うため、スクリプトとワークフローも検査する
+  scripts:
+    if: ${{ inputs.image_tag == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # SC2034: aws-lib.sh の変数は source した側で使う / SC2164: cd の失敗は起きない（自分のいる場所からの移動）
+      - name: 静的解析（ShellCheck）
+        run: shellcheck -x -P scripts -S warning -e SC2034,SC2164 scripts/*.sh deploy/*.sh
+      - name: 静的解析（actionlint）
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+
+  # --- 2. イメージのビルドと push -----------------------------------------------------------------
+  build:
+    needs: [backend, frontend, scripts]
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.image_tag == '' }}
+    # ECS のタスクと同じ Arm。エミュレーションなしで linux/arm64 のイメージを作れる
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: AWS の一時的な認証情報を受け取る（OIDC）
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kakeibo-github-deploy
+          role-session-name: build-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: イメージを作って ECR に push する（タグ = コミット）
+        run: ./scripts/ecr-push.sh
+
+  # --- 3. デプロイと疎通確認 -----------------------------------------------------------------------
+  deploy:
+    needs: [build]
+    # 通常はビルドが成功したとき、切り戻しではビルドを飛ばしたときに動く
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (needs.build.result == 'success' || (inputs.image_tag != '' && needs.build.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 配る版を決める
+        id: version
+        env:
+          # 入力はコマンドに直接埋め込まず、環境変数で渡して形を確かめる
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            [[ "$INPUT_TAG" =~ ^[0-9a-f]{12}$ ]] || { echo "::error::image_tag はコミットの先頭 12 文字で指定してください"; exit 1; }
+            tag=$INPUT_TAG
+          else
+            tag=${GITHUB_SHA:0:12}
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - name: AWS の一時的な認証情報を受け取る（OIDC）
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/kakeibo-github-deploy
+          role-session-name: deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: 本番の環境が動いているか確かめる
+        id: ready
+        run: |
+          code=0
+          ./scripts/ecs-ready.sh || code=$?
+          case "$code" in
+          0) echo "ready=true" >>"$GITHUB_OUTPUT" ;;
+          3)
+            # 費用を抑えるため、普段は aws-pause.sh で止めている。push では失敗にせず、配らずに終わる
+            echo "ready=false" >>"$GITHUB_OUTPUT"
+            message="本番の環境を止めているため、デプロイしていません（イメージは ECR にあります）。起動したあと、このワークフローを手動で実行してください"
+            echo "## ⏸ $message" >>"$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::$message"
+              exit 1
+            fi
+            echo "::warning::$message"
+            ;;
+          *) exit "$code" ;;
+          esac
+      - name: デプロイ（マイグレーション → サービスの入れ替え）
+        if: ${{ steps.ready.outputs.ready == 'true' }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          ROLLBACK: ${{ inputs.image_tag != '' }}
+        run: |
+          if [ "$ROLLBACK" = "true" ]; then
+            ./scripts/ecs-deploy.sh --skip-migration "$TAG"
+          else
+            ./scripts/ecs-deploy.sh "$TAG"
+          fi
+      - name: 公開 URL の疎通確認
+        if: ${{ steps.ready.outputs.ready == 'true' }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        # shell を明示すると pipefail が付く。無いと、確認が失敗しても tee の成功で上書きされる
+        shell: bash
+        run: |
+          ./scripts/smoke-test.sh "$TAG" 2>&1 | tee smoke-test.txt
+          {
+            echo "## ✅ デプロイしました: \`$TAG\`"
+            echo
+            echo '```'
+            cat smoke-test.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
