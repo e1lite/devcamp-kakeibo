@@ -94,6 +94,7 @@ http://localhost:5173 を開き、Google でログインする。止めるとき
 ./scripts/ecs-autoscaling.sh          # タスク数 2〜6、CPU 70% で増やし 30% で減らす（初回だけ）
 ./scripts/aws-pause.sh                # 使わない間は止める（タスクを 0・RDS を一時停止・NAT Gateway を削除）。再開は aws-setup.sh のあと ecs-scale.sh up
 ./scripts/aws-cleanup-step8.sh        # Step 8 の EC2 の構成（Auto Scaling グループ・起動テンプレート・成果物の S3 など）を消す（1 回だけ）
+./scripts/aws-teardown.sh             # 課題が終わったあと、AWS に作ったものをすべて消す（戻せない。aws-setup.sh では作り直せない）
 ```
 
 ### 自動のデプロイ（GitHub Actions、Step 11）
